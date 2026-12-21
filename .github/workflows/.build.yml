@@ -1,0 +1,572 @@
+name: Build KitPlugin
+on:
+  push:
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Write source files
+        run: |
+          mkdir -p $(dirname pom.xml)
+          cat > pom.xml <<'KITEOF0'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <project xmlns="http://maven.apache.org/POM/4.0.0"
+                   xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                   xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+            <modelVersion>4.0.0</modelVersion>
+            <groupId>com.kitplugin</groupId>
+            <artifactId>KitPlugin</artifactId>
+            <version>1.0.0</version>
+            <packaging>jar</packaging>
+            <properties>
+              <maven.compiler.source>21</maven.compiler.source>
+              <maven.compiler.target>21</maven.compiler.target>
+              <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+            </properties>
+            <repositories>
+              <repository>
+                <id>papermc</id>
+                <url>https://repo.papermc.io/repository/maven-public/</url>
+              </repository>
+            </repositories>
+            <dependencies>
+              <dependency>
+                <groupId>io.papermc.paper</groupId>
+                <artifactId>paper-api</artifactId>
+                <version>1.21.4-R0.1-SNAPSHOT</version>
+                <scope>provided</scope>
+              </dependency>
+            </dependencies>
+          </project>
+          KITEOF0
+          mkdir -p $(dirname src/main/resources/plugin.yml)
+          cat > src/main/resources/plugin.yml <<'KITEOF1'
+          name: KitPlugin
+          version: 1.0.0
+          main: com.kitplugin.KitPlugin
+          api-version: '1.21'
+          description: Per-player editable kits (K1-K9) with a GUI and /regear
+          commands:
+            kit:
+              description: Open the kit GUI (or /kit <1-9> to equip)
+              usage: /kit [1-9]
+            regear:
+              description: Re-equip the last kit you used
+              aliases: [rigger]
+              usage: /regear
+            k1:
+              description: Equip kit 1
+              aliases: [kit1]
+              usage: /k1
+            k2:
+              description: Equip kit 2
+              aliases: [kit2]
+              usage: /k2
+            k3:
+              description: Equip kit 3
+              aliases: [kit3]
+              usage: /k3
+            k4:
+              description: Equip kit 4
+              aliases: [kit4]
+              usage: /k4
+            k5:
+              description: Equip kit 5
+              aliases: [kit5]
+              usage: /k5
+            k6:
+              description: Equip kit 6
+              aliases: [kit6]
+              usage: /k6
+            k7:
+              description: Equip kit 7
+              aliases: [kit7]
+              usage: /k7
+            k8:
+              description: Equip kit 8
+              aliases: [kit8]
+              usage: /k8
+            k9:
+              description: Equip kit 9
+              aliases: [kit9]
+              usage: /k9
+          permissions:
+            kit.use:
+              description: Open the GUI and equip kits
+              default: true
+            kit.edit:
+              description: Edit your own kits
+              default: true
+            kit.regear:
+              description: Use /regear
+              default: true
+          KITEOF1
+          mkdir -p $(dirname src/main/java/com/kitplugin/KitPlugin.java)
+          cat > src/main/java/com/kitplugin/KitPlugin.java <<'KITEOF2'
+          package com.kitplugin;
+
+          import net.kyori.adventure.text.Component;
+          import net.kyori.adventure.text.format.NamedTextColor;
+          import org.bukkit.Bukkit;
+          import org.bukkit.command.PluginCommand;
+          import org.bukkit.entity.Player;
+          import org.bukkit.inventory.ItemStack;
+          import org.bukkit.plugin.java.JavaPlugin;
+
+          public class KitPlugin extends JavaPlugin {
+
+              private KitManager kits;
+              private KitGui gui;
+
+              @Override
+              public void onEnable() {
+                  kits = new KitManager(this);
+                  gui = new KitGui(this);
+                  Bukkit.getPluginManager().registerEvents(gui, this);
+
+                  KitCommand exec = new KitCommand(this);
+                  String[] names = {"kit", "regear", "k1", "k2", "k3", "k4", "k5", "k6", "k7", "k8", "k9"};
+                  for (String n : names) {
+                      PluginCommand c = getCommand(n);
+                      if (c != null) c.setExecutor(exec);
+                  }
+              }
+
+              @Override
+              public void onDisable() {
+                  if (kits != null) kits.saveAll();
+              }
+
+              public KitManager kits() { return kits; }
+              public KitGui gui() { return gui; }
+
+              public void msg(Player p, String text, NamedTextColor color) {
+                  p.sendMessage(Component.text(text, color));
+              }
+
+              /** Replace the player's inventory with kit n (1-9). */
+              public void equip(Player p, int n) {
+                  if (!p.hasPermission("kit.use")) {
+                      msg(p, "You don't have permission to use kits.", NamedTextColor.RED);
+                      return;
+                  }
+                  KitManager.PlayerKits pk = kits.get(p.getUniqueId());
+                  ItemStack[] kit = pk.kits[n - 1];
+                  if (kit == null) {
+                      msg(p, "Kit " + n + " is empty. Open /kit and right-click it to edit.", NamedTextColor.RED);
+                      return;
+                  }
+                  ItemStack[] copy = new ItemStack[KitManager.SIZE];
+                  for (int i = 0; i < copy.length && i < kit.length; i++) {
+                      copy[i] = kit[i] == null ? null : kit[i].clone();
+                  }
+                  p.getInventory().clear();
+                  p.getInventory().setContents(copy);
+                  pk.last = n;
+                  kits.save(p.getUniqueId());
+                  msg(p, "Equipped kit " + n + ".", NamedTextColor.GREEN);
+              }
+          }
+          KITEOF2
+          mkdir -p $(dirname src/main/java/com/kitplugin/KitManager.java)
+          cat > src/main/java/com/kitplugin/KitManager.java <<'KITEOF3'
+          package com.kitplugin;
+
+          import org.bukkit.configuration.file.YamlConfiguration;
+          import org.bukkit.inventory.ItemStack;
+
+          import java.io.File;
+          import java.io.IOException;
+          import java.util.*;
+
+          public class KitManager {
+
+              /** 0-35 inventory, 36 boots, 37 leggings, 38 chestplate, 39 helmet, 40 offhand. */
+              public static final int SIZE = 41;
+
+              public static class PlayerKits {
+                  public final ItemStack[][] kits = new ItemStack[9][];
+                  public int last = 0;
+
+                  public boolean hasItems(int n) {
+                      ItemStack[] k = kits[n - 1];
+                      if (k == null) return false;
+                      for (ItemStack i : k) if (i != null && !i.getType().isAir()) return true;
+                      return false;
+                  }
+              }
+
+              private final KitPlugin plugin;
+              private final File dir;
+              private final Map<UUID, PlayerKits> cache = new HashMap<>();
+
+              public KitManager(KitPlugin plugin) {
+                  this.plugin = plugin;
+                  this.dir = new File(plugin.getDataFolder(), "data");
+                  dir.mkdirs();
+              }
+
+              public PlayerKits get(UUID id) {
+                  return cache.computeIfAbsent(id, this::load);
+              }
+
+              private PlayerKits load(UUID id) {
+                  PlayerKits pk = new PlayerKits();
+                  File f = new File(dir, id + ".yml");
+                  if (!f.exists()) return pk;
+                  YamlConfiguration cfg = YamlConfiguration.loadConfiguration(f);
+                  pk.last = cfg.getInt("last", 0);
+                  for (int i = 0; i < 9; i++) {
+                      List<?> list = cfg.getList("kits." + (i + 1));
+                      if (list == null) continue;
+                      ItemStack[] arr = new ItemStack[SIZE];
+                      for (int j = 0; j < SIZE && j < list.size(); j++) {
+                          if (list.get(j) instanceof ItemStack is) arr[j] = is;
+                      }
+                      pk.kits[i] = arr;
+                  }
+                  return pk;
+              }
+
+              public void save(UUID id) {
+                  PlayerKits pk = cache.get(id);
+                  if (pk == null) return;
+                  YamlConfiguration cfg = new YamlConfiguration();
+                  cfg.set("last", pk.last);
+                  for (int i = 0; i < 9; i++) {
+                      if (pk.kits[i] != null) cfg.set("kits." + (i + 1), Arrays.asList(pk.kits[i]));
+                  }
+                  try {
+                      cfg.save(new File(dir, id + ".yml"));
+                  } catch (IOException e) {
+                      plugin.getLogger().warning("Could not save kits for " + id + ": " + e.getMessage());
+                  }
+              }
+
+              public void saveAll() {
+                  for (UUID id : new ArrayList<>(cache.keySet())) save(id);
+              }
+
+              public void unload(UUID id) {
+                  save(id);
+                  cache.remove(id);
+              }
+          }
+          KITEOF3
+          mkdir -p $(dirname src/main/java/com/kitplugin/KitCommand.java)
+          cat > src/main/java/com/kitplugin/KitCommand.java <<'KITEOF4'
+          package com.kitplugin;
+
+          import net.kyori.adventure.text.format.NamedTextColor;
+          import org.bukkit.command.Command;
+          import org.bukkit.command.CommandExecutor;
+          import org.bukkit.command.CommandSender;
+          import org.bukkit.entity.Player;
+          import org.jetbrains.annotations.NotNull;
+
+          public class KitCommand implements CommandExecutor {
+
+              private final KitPlugin plugin;
+
+              public KitCommand(KitPlugin plugin) {
+                  this.plugin = plugin;
+              }
+
+              @Override
+              public boolean onCommand(@NotNull CommandSender sender, @NotNull Command cmd,
+                                       @NotNull String label, @NotNull String[] args) {
+                  if (!(sender instanceof Player p)) {
+                      sender.sendMessage("Players only.");
+                      return true;
+                  }
+                  String name = cmd.getName().toLowerCase();
+
+                  if (name.equals("kit")) {
+                      if (!p.hasPermission("kit.use")) {
+                          plugin.msg(p, "No permission.", NamedTextColor.RED);
+                          return true;
+                      }
+                      if (args.length >= 1) {
+                          try {
+                              int n = Integer.parseInt(args[0]);
+                              if (n >= 1 && n <= 9) {
+                                  plugin.equip(p, n);
+                                  return true;
+                              }
+                          } catch (NumberFormatException ignored) { }
+                          plugin.msg(p, "Use /kit or /kit <1-9>.", NamedTextColor.RED);
+                          return true;
+                      }
+                      plugin.gui().openMenu(p);
+                      return true;
+                  }
+
+                  if (name.equals("regear")) {
+                      if (!p.hasPermission("kit.regear")) {
+                          plugin.msg(p, "No permission.", NamedTextColor.RED);
+                          return true;
+                      }
+                      int last = plugin.kits().get(p.getUniqueId()).last;
+                      if (last < 1) {
+                          plugin.msg(p, "You haven't used a kit yet. Open /kit first.", NamedTextColor.RED);
+                          return true;
+                      }
+                      plugin.equip(p, last);
+                      return true;
+                  }
+
+                  // k1..k9 (and kit1..kit9 aliases)
+                  int n = Character.getNumericValue(name.charAt(name.length() - 1));
+                  if (n >= 1 && n <= 9) plugin.equip(p, n);
+                  return true;
+              }
+          }
+          KITEOF4
+          mkdir -p $(dirname src/main/java/com/kitplugin/KitGui.java)
+          cat > src/main/java/com/kitplugin/KitGui.java <<'KITEOF5'
+          package com.kitplugin;
+
+          import net.kyori.adventure.text.Component;
+          import net.kyori.adventure.text.format.NamedTextColor;
+          import net.kyori.adventure.text.format.TextDecoration;
+          import org.bukkit.Bukkit;
+          import org.bukkit.Material;
+          import org.bukkit.entity.Player;
+          import org.bukkit.event.EventHandler;
+          import org.bukkit.event.Listener;
+          import org.bukkit.event.inventory.*;
+          import org.bukkit.event.player.PlayerQuitEvent;
+          import org.bukkit.inventory.Inventory;
+          import org.bukkit.inventory.InventoryHolder;
+          import org.bukkit.inventory.ItemStack;
+          import org.bukkit.inventory.meta.ItemMeta;
+          import org.jetbrains.annotations.NotNull;
+
+          import java.util.ArrayList;
+          import java.util.List;
+
+          public class KitGui implements Listener {
+
+              // Editor layout: 0-40 = kit contents, 41-44 filler, bottom row = buttons
+              private static final int E_INFO = 45, E_IMPORT = 46, E_SAVE = 48, E_CLEAR = 50, E_BACK = 52;
+
+              static class MenuHolder implements InventoryHolder {
+                  Inventory inv;
+                  @Override public @NotNull Inventory getInventory() { return inv; }
+              }
+
+              static class EditorHolder implements InventoryHolder {
+                  final int kit;
+                  Inventory inv;
+                  EditorHolder(int kit) { this.kit = kit; }
+                  @Override public @NotNull Inventory getInventory() { return inv; }
+              }
+
+              private final KitPlugin plugin;
+
+              public KitGui(KitPlugin plugin) {
+                  this.plugin = plugin;
+              }
+
+              private static Component txt(String s, NamedTextColor c) {
+                  return Component.text(s, c).decoration(TextDecoration.ITALIC, false);
+              }
+
+              private static ItemStack item(Material m, String name, NamedTextColor c, String... lore) {
+                  ItemStack it = new ItemStack(m);
+                  ItemMeta meta = it.getItemMeta();
+                  meta.displayName(txt(name, c));
+                  if (lore.length > 0) {
+                      List<Component> l = new ArrayList<>();
+                      for (String s : lore) l.add(txt(s, NamedTextColor.GRAY));
+                      meta.lore(l);
+                  }
+                  it.setItemMeta(meta);
+                  return it;
+              }
+
+              private static ItemStack filler() {
+                  return item(Material.GRAY_STAINED_GLASS_PANE, " ", NamedTextColor.GRAY);
+              }
+
+              // ---------- Main menu ----------
+
+              public void openMenu(Player p) {
+                  MenuHolder h = new MenuHolder();
+                  Inventory inv = Bukkit.createInventory(h, 27, Component.text("Your Kits", NamedTextColor.DARK_GRAY));
+                  h.inv = inv;
+                  for (int i = 0; i < 27; i++) inv.setItem(i, filler());
+
+                  KitManager.PlayerKits pk = plugin.kits().get(p.getUniqueId());
+                  for (int k = 1; k <= 9; k++) {
+                      boolean has = pk.hasItems(k);
+                      ItemStack it = item(has ? Material.CHEST : Material.BARREL,
+                              "Kit " + k + (pk.last == k ? "  (last used)" : ""),
+                              has ? NamedTextColor.GOLD : NamedTextColor.DARK_GRAY,
+                              has ? "Saved" : "Empty",
+                              "",
+                              "Left-click: equip",
+                              "Right-click: edit");
+                      it.setAmount(k);
+                      inv.setItem(8 + k, it);
+                  }
+                  p.openInventory(inv);
+              }
+
+              // ---------- Editor ----------
+
+              public void openEditor(Player p, int kit) {
+                  EditorHolder h = new EditorHolder(kit);
+                  Inventory inv = Bukkit.createInventory(h, 54,
+                          Component.text("Editing Kit " + kit, NamedTextColor.DARK_GRAY));
+                  h.inv = inv;
+
+                  ItemStack[] saved = plugin.kits().get(p.getUniqueId()).kits[kit - 1];
+                  if (saved != null) {
+                      for (int i = 0; i < KitManager.SIZE && i < saved.length; i++) {
+                          if (saved[i] != null) inv.setItem(i, saved[i].clone());
+                      }
+                  }
+                  for (int i = 41; i < 54; i++) inv.setItem(i, filler());
+                  inv.setItem(E_INFO, item(Material.PAPER, "Layout", NamedTextColor.AQUA,
+                          "Slots 1-9 (top-left): hotbar",
+                          "Next 3 rows: inventory",
+                          "5th row: boots, leggings,",
+                          "chestplate, helmet, offhand",
+                          "Closing the menu saves."));
+                  inv.setItem(E_IMPORT, item(Material.HOPPER, "Copy my inventory", NamedTextColor.YELLOW,
+                          "Loads your current inventory", "into this kit."));
+                  inv.setItem(E_SAVE, item(Material.LIME_DYE, "Save & close", NamedTextColor.GREEN));
+                  inv.setItem(E_CLEAR, item(Material.RED_DYE, "Clear kit", NamedTextColor.RED));
+                  inv.setItem(E_BACK, item(Material.ARROW, "Back", NamedTextColor.WHITE,
+                          "Saves and returns to /kit"));
+                  p.openInventory(inv);
+              }
+
+              // ---------- Events ----------
+
+              @EventHandler
+              public void onClick(InventoryClickEvent e) {
+                  if (!(e.getWhoClicked() instanceof Player p)) return;
+                  Inventory top = e.getView().getTopInventory();
+                  InventoryHolder holder = top.getHolder();
+
+                  if (holder instanceof MenuHolder) {
+                      e.setCancelled(true);
+                      if (e.getClickedInventory() != top) return;
+                      int s = e.getSlot();
+                      if (s < 9 || s > 17) return;
+                      int kit = s - 8;
+                      if (e.isRightClick()) {
+                          if (!p.hasPermission("kit.edit")) {
+                              plugin.msg(p, "You can't edit kits.", NamedTextColor.RED);
+                              return;
+                          }
+                          openEditor(p, kit);
+                      } else if (e.isLeftClick()) {
+                          p.closeInventory();
+                          plugin.equip(p, kit);
+                      }
+                      return;
+                  }
+
+                  if (holder instanceof EditorHolder) {
+                      if (e.getClick() == ClickType.DOUBLE_CLICK) {
+                          e.setCancelled(true);
+                          return;
+                      }
+                      if (e.getClickedInventory() == top) {
+                          int s = e.getSlot();
+                          if (s >= KitManager.SIZE) {
+                              e.setCancelled(true);
+                              handleButton(p, top, s);
+                          }
+                      } else if (e.isShiftClick()) {
+                          // Shift-click from player inventory: put into first free kit slot only
+                          e.setCancelled(true);
+                          ItemStack cur = e.getCurrentItem();
+                          if (cur == null || cur.getType().isAir()) return;
+                          for (int i = 0; i < KitManager.SIZE; i++) {
+                              if (top.getItem(i) == null) {
+                                  top.setItem(i, cur.clone());
+                                  e.setCurrentItem(null);
+                                  break;
+                              }
+                          }
+                      }
+                  }
+              }
+
+              private void handleButton(Player p, Inventory top, int slot) {
+                  switch (slot) {
+                      case E_IMPORT -> {
+                          ItemStack[] inv = p.getInventory().getContents();
+                          for (int i = 0; i < KitManager.SIZE; i++) {
+                              ItemStack it = i < inv.length ? inv[i] : null;
+                              top.setItem(i, it == null ? null : it.clone());
+                          }
+                      }
+                      case E_CLEAR -> {
+                          for (int i = 0; i < KitManager.SIZE; i++) top.setItem(i, null);
+                      }
+                      case E_SAVE -> p.closeInventory();
+                      case E_BACK -> {
+                          p.closeInventory();
+                          Bukkit.getScheduler().runTask(plugin, () -> openMenu(p));
+                      }
+                      default -> { }
+                  }
+              }
+
+              @EventHandler
+              public void onDrag(InventoryDragEvent e) {
+                  Inventory top = e.getView().getTopInventory();
+                  InventoryHolder holder = top.getHolder();
+                  if (holder instanceof MenuHolder) {
+                      e.setCancelled(true);
+                  } else if (holder instanceof EditorHolder) {
+                      for (int s : e.getRawSlots()) {
+                          if (s < top.getSize() && s >= KitManager.SIZE) {
+                              e.setCancelled(true);
+                              return;
+                          }
+                      }
+                  }
+              }
+
+              @EventHandler
+              public void onClose(InventoryCloseEvent e) {
+                  if (!(e.getInventory().getHolder() instanceof EditorHolder eh)) return;
+                  if (!(e.getPlayer() instanceof Player p)) return;
+
+                  ItemStack[] arr = new ItemStack[KitManager.SIZE];
+                  boolean any = false;
+                  for (int i = 0; i < KitManager.SIZE; i++) {
+                      ItemStack it = e.getInventory().getItem(i);
+                      if (it != null && !it.getType().isAir()) {
+                          arr[i] = it.clone();
+                          any = true;
+                      }
+                  }
+                  KitManager.PlayerKits pk = plugin.kits().get(p.getUniqueId());
+                  pk.kits[eh.kit - 1] = any ? arr : null;
+                  plugin.kits().save(p.getUniqueId());
+                  plugin.msg(p, "Kit " + eh.kit + " saved.", NamedTextColor.GREEN);
+              }
+
+              @EventHandler
+              public void onQuit(PlayerQuitEvent e) {
+                  plugin.kits().unload(e.getPlayer().getUniqueId());
+              }
+          }
+          KITEOF5
+      - run: mvn -B package
+      - uses: actions/upload-artifact@v4
+        with:
+          name: KitPlugin
+          path: target/KitPlugin-1.0.0.jar
